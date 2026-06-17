@@ -1,33 +1,22 @@
+import { createUseSharedStoreState } from '@telemetryos/sdk/react'
+
 /**
- * Store hooks shared between Settings and Render.
- *
- * Before planning OR adding a new hook, invoke
- * `skill(name: "settings", reference: "store-sync")` — it covers the full set
- * of scope factories (instance / application / device / shared / dynamic
- * namespace), debounce guidance per input type, and data-organization
- * patterns. Do not infer the API from this file alone.
- *
- * This file is split into two sections:
- *   - Appearance — template defaults already wired into Render + Settings.
- *     Keep them unless the app has a reason to drop the control.
- *   - App-specific — add your hooks here.
+ * Event broadcast by the Air Hockey game on the shared `air-hockey` namespace
+ * (key `event`). This overlay app subscribes to it, and the Settings test panel
+ * writes to it. The shape must match the game's broadcaster exactly.
  */
+export type GameEvent = {
+  type: 'goal' | 'win'
+  team: 'red' | 'blue' // scorer (goal) / winner (win)
+  red: number
+  blue: number
+  seq: number // monotonic — guarantees subscribers re-fire on repeats
+  at: number // Date.now()
+}
 
-import { createUseInstanceStoreState } from '@telemetryos/sdk/react'
-
-// ── Appearance (common to all apps) ─────────────────────────────────────────
-
-/** Controls rem scaling via useUiScaleToSetRem(). Range: 1-3. */
-export const useUiScaleStoreState = createUseInstanceStoreState<number>('ui-scale', 1)
-
-// ── App-specific ────────────────────────────────────────────────────────────
-
-export const useSubtitleStoreState = createUseInstanceStoreState<string>(
-  'subtitle',
-  'Change this line in settings ⚙️ ↗️',
+// Shared, account-wide channel — same namespace + key the game broadcasts on.
+export const useGameEventStoreState = createUseSharedStoreState<GameEvent | null>(
+  'event',
+  null,
+  'air-hockey',
 )
-
-// Add your app's store hooks here. Example:
-//
-//   export const useCityIdStoreState = createUseInstanceStoreState<number | null>('city-id', null)
-//   export const useUnitsStoreState = createUseInstanceStoreState<'imperial' | 'metric'>('units', 'metric')

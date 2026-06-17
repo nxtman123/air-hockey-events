@@ -1,74 +1,71 @@
 /**
- * Render view — the display content shown on physical signage devices.
+ * Render view — a TRANSPARENT full-screen overlay.
  *
- * Before planning OR editing this view, invoke `skill(name: "design")` — it is
- * the source of truth for UI scaling, rem usage, title-safe zone, portrait /
- * landscape patterns, and the signage / kiosk / web references. Do not rely
- * on this file's comments alone.
+ * Normally nothing is drawn (the app is see-through so it can sit over other
+ * content on the screen). It subscribes to the shared `air-hockey` event channel
+ * the game broadcasts on; when a goal/win arrives, it plays a one-shot full-screen
+ * celebration (white angled wipe + team-colored "<TEAM> SCORES/WINS" sweep), then
+ * returns to transparent.
  *
- * This is a pared-down template — no theme system, no entrance animations,
- * no prebuilt layout building blocks. Replace the welcome content below with
- * your own JSX and styles.
- *
- * Adaptive knob wired below: `density` (full / comfortable / compact /
- * minimal). Use it to shed elements or reflow as space shrinks.
+ * Display-only overlay (see skill: design/signage). We use a pixel-space canvas
+ * sized to the viewport rather than rem/UI-scale, since this is a canvas animation.
  */
 
-import { useUiScaleToSetRem, useUiAspectRatio } from '@telemetryos/sdk/react'
-import { useUiScaleStoreState, useSubtitleStoreState } from '../hooks/store'
+import { useEffect, useRef } from 'react'
+import { createEventOverlay, type EventOverlay } from '../overlay/eventOverlay'
+import { useGameEventStoreState } from '../hooks/store'
 import './Render.css'
 
-type Density = 'full' | 'comfortable' | 'compact' | 'minimal'
-
-function getDensity(uiScale: number, aspectRatio: number): Density {
-  const isPortrait = aspectRatio < 1
-  const pressure = uiScale * (isPortrait ? 1.2 : 1)
-  if (pressure < 1.4) return 'full'
-  if (pressure < 1.8) return 'comfortable'
-  if (pressure < 2.3) return 'compact'
-  return 'minimal'
-}
-
 export function Render() {
-  // ── Store state ──────────────────────────────────────────────────────────
-  const [isLoadingScale, uiScale] = useUiScaleStoreState()
-  const [isLoadingSubtitle, subtitle] = useSubtitleStoreState()
-  const aspectRatio = useUiAspectRatio()
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const overlayRef = useRef<EventOverlay | undefined>(undefined)
 
-  useUiScaleToSetRem(uiScale)
+  const initializedRef = useRef(false)
+  const lastSeqRef = useRef<number>(-1)
+  const mountAtRef = useRef(Date.now())
 
-  // ── Loading gate — render nothing until all store values are available ───
-  if (isLoadingScale || isLoadingSubtitle) return null
+  const [isLoading, event] = useGameEventStoreState()
 
-  // ── Derived layout state ─────────────────────────────────────────────────
-  const density = getDensity(uiScale, aspectRatio)
+  // Create the overlay once; keep the canvas sized to the viewport.
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const wrap = wrapRef.current
+    if (!canvas || !wrap) return
 
-  // ── Render ───────────────────────────────────────────────────────────────
+    const overlay = createEventOverlay(canvas)
+    overlayRef.current = overlay
+    const ro = new ResizeObserver(() => overlay.resize())
+    ro.observe(wrap)
+
+    return () => {
+      ro.disconnect()
+      overlay.destroy()
+      overlayRef.current = undefined
+    }
+  }, [])
+
+  // Play only NEW events — never replay a stale event that was already in the
+  // store at mount (the shared store persists the last value).
+  useEffect(() => {
+    if (isLoading) return
+    if (!initializedRef.current) {
+      // baseline off whatever is already there; don't celebrate it on load
+      initializedRef.current = true
+      lastSeqRef.current = event?.seq ?? -1
+      return
+    }
+    if (event && event.seq !== lastSeqRef.current) {
+      lastSeqRef.current = event.seq
+      // safety net against a stale value slipping past the baseline (assumes
+      // roughly synced clocks across devices; the test panel is same-clock)
+      if (event.at >= mountAtRef.current - 3000) overlayRef.current?.play(event)
+    }
+  }, [isLoading, event])
+
   return (
-    <div className={`render render--${density}`}>
-      {/* ── Welcome content (replace with your app) ─────────────────────── */}
-
-      <img src="/assets/telemetryos-wordmark.svg" alt="TelemetryOS" className="render__logo" />
-
-      <div className="render__hero">
-        {density !== 'minimal' && (
-          <div className="render__hero-title">Welcome to TelemetryOS SDK</div>
-        )}
-        <div className="render__hero-subtitle">{subtitle}</div>
-      </div>
-
-      <div className="render__docs-information">
-        {density === 'full' && (
-          <>
-            <div className="render__docs-information-title">
-              To get started, edit the Render.tsx and Settings.tsx files
-            </div>
-            <div className="render__docs-information-text">
-              Visit our documentation on building applications to learn more
-            </div>
-          </>
-        )}
-      </div>
+    <div className="render render--overlay" ref={wrapRef}>
+      <canvas ref={canvasRef} className="event-overlay-canvas" />
     </div>
   )
 }

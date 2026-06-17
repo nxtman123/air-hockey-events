@@ -1,81 +1,65 @@
 /**
- * Settings view — configuration UI rendered inside the Studio admin portal.
+ * Settings view — a test harness for the overlay.
  *
- * Before planning OR editing this view, invoke `skill(name: "settings")` — it
- * is the source of truth for every Settings component, debounce conventions,
- * and section / accordion patterns. Do not infer component names or APIs from
- * this file's imports; the full list lives in the skill.
- *
- * Before planning OR adding a new store hook, invoke
- * `skill(name: "settings", reference: "store-sync")` — it covers store scopes,
- * debounce, and dynamic namespaces.
- *
- * What this file already wires (template default):
- *   - Content    section — app-specific controls go here.
- *   - Appearance section — UI scale only. Keep it intact unless the app has
- *     a reason not to expose it.
+ * Buttons here write fake goal/win events to the shared `air-hockey` channel
+ * (the same one the game broadcasts on), so we can preview the render overlay
+ * without running the actual game. See skill(name: "settings").
  */
 
+import { useRef } from 'react'
 import {
+  SettingsButtonFrame,
   SettingsContainer,
-  SettingsField,
   SettingsHint,
-  SettingsInputFrame,
-  SettingsLabel,
   SettingsSection,
-  SettingsSliderFrame,
 } from '@telemetryos/sdk/react'
-import {
-  useUiScaleStoreState,
-  useSubtitleStoreState,
-} from '../hooks/store'
+import { useGameEventStoreState, type GameEvent } from '../hooks/store'
 import './Settings.css'
 
 export function Settings() {
-  const [isLoadingScale, uiScale, setUiScale] = useUiScaleStoreState(5)
-  const [isLoadingSubtitle, subtitle, setSubtitle] = useSubtitleStoreState(250)
+  const [isLoading, current, setEvent] = useGameEventStoreState()
+  // local monotonic seq, seeded from the store and bumped per click (robust to store lag)
+  const seqRef = useRef(0)
 
-  const isLoading = isLoadingScale || isLoadingSubtitle
+  const fire = (type: GameEvent['type'], team: GameEvent['team']) => {
+    seqRef.current = Math.max(seqRef.current, current?.seq ?? 0) + 1
+    const red = team === 'red' ? 1 : 0
+    const blue = team === 'blue' ? 1 : 0
+    setEvent({ type, team, red, blue, seq: seqRef.current, at: Date.now() })
+  }
 
   return (
     <div className="settings">
       <SettingsContainer>
-        {/* ── App-specific sections go here ─────────────────────────────── */}
+        <SettingsSection title="Test Events">
+          <SettingsHint>
+            Fire a test event onto the shared “air-hockey” channel — the same channel the Air
+            Hockey game broadcasts on. Every render screen running this app plays the matching
+            celebration.
+          </SettingsHint>
 
-        <SettingsSection title="Content">
-          <SettingsField>
-            <SettingsLabel>Subtitle Text</SettingsLabel>
-            <SettingsInputFrame>
-              <input
-                type="text"
-                placeholder="Enter a subtitle..."
-                value={subtitle}
-                onChange={(e) => setSubtitle(e.target.value)}
-                disabled={isLoadingSubtitle}
-              />
-            </SettingsInputFrame>
-            <SettingsHint>Displayed below the welcome title on the render view</SettingsHint>
-          </SettingsField>
-        </SettingsSection>
-
-        {/* ── Appearance (common to all apps) ────────────────────────────── */}
-
-        <SettingsSection title="Appearance">
-          <SettingsField>
-            <SettingsLabel>UI Scale</SettingsLabel>
-            <SettingsSliderFrame>
-              <input
-                type="range"
-                min={1}
-                max={3}
-                step={0.01}
-                disabled={isLoading}
-                value={uiScale}
-                onChange={(e) => setUiScale(parseFloat(e.target.value))}
-              />
-              <span>{uiScale}x</span>
-            </SettingsSliderFrame>
-          </SettingsField>
+          <div className="test-buttons">
+            <SettingsButtonFrame>
+              <button type="button" disabled={isLoading} onClick={() => fire('goal', 'red')}>
+                🔴 Red Scores
+              </button>
+            </SettingsButtonFrame>
+            <SettingsButtonFrame>
+              <button type="button" disabled={isLoading} onClick={() => fire('win', 'red')}>
+                🔴 Red Wins
+              </button>
+            </SettingsButtonFrame>
+            <SettingsButtonFrame>
+              <button type="button" disabled={isLoading} onClick={() => fire('goal', 'blue')}>
+                🔵 Blue Scores
+              </button>
+            </SettingsButtonFrame>
+            <SettingsButtonFrame>
+              <button type="button" disabled={isLoading} onClick={() => fire('win', 'blue')}>
+                🔵 Blue Wins
+              </button>
+            </SettingsButtonFrame>
+          </div>
         </SettingsSection>
       </SettingsContainer>
     </div>
