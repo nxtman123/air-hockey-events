@@ -1,0 +1,8 @@
+html:has(.settings) body {
+  display: flex;
+  flex-direction: column;
+}
+
+.settings {
+  display: contents;
+}

@@ -1,0 +1,16 @@
+{
+  "name": "air-hockey-events",
+  "description": "A telemetryOS application",
+  "logoPath": "public/assets/tos-app.svg",
+  "thumbnailPath": "public/assets/thumbnail.png",
+  "version": "2026.6.0",
+  "mountPoints": {
+    "render": "/render",
+    "settings": "/settings"
+  },
+  "devServer": {
+    "url": "http://localhost:$PORT",
+    "readyPattern": "VITE.*ready in",
+    "runCommand": "pnpm install && vite --port $PORT"
+  }
+}
