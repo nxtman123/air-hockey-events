@@ -213,7 +213,7 @@ export function createEventOverlay(canvas: HTMLCanvasElement): EventOverlay {
   function drawFrame(e: GameEvent, t: number, timing: Timing) {
     const { inEnd, holdEnd, flashes } = timing
     const color = e.team === 'red' ? RED : BLUE
-    const label = `${e.team === 'red' ? 'RED' : 'BLUE'} ${e.type === 'win' ? 'WINS' : 'SCORES'}`
+    const label = `${e.team === 'red' ? 'RED' : 'BLUE'} ${e.type === 'win' ? 'WINS!' : 'SCORES!'}`
     const slant = H * 0.22
 
     // Win flash state, anchored on a 280ms grid over the hold. The window extends a
