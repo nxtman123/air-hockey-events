@@ -45,13 +45,15 @@ export function Settings() {
               </button>
             </SettingsButtonFrame>
             <SettingsButtonFrame>
-              <button type="button" disabled={isLoading} onClick={() => fire('win', 'red')}>
-                🔴 Red Wins
-              </button>
-            </SettingsButtonFrame>
-            <SettingsButtonFrame>
               <button type="button" disabled={isLoading} onClick={() => fire('goal', 'blue')}>
                 🔵 Blue Scores
+              </button>
+            </SettingsButtonFrame>
+          </div>
+          <div className="test-buttons">
+            <SettingsButtonFrame>
+              <button type="button" disabled={isLoading} onClick={() => fire('win', 'red')}>
+                🔴 Red Wins
               </button>
             </SettingsButtonFrame>
             <SettingsButtonFrame>
