@@ -15,7 +15,7 @@
 
 import type { GameEvent } from '../hooks/store'
 
-const DURATION = 2400
+const DURATION = 5000
 const IN_END = 0.3
 const HOLD_END = 0.62
 const RED = '#e23b3b'
@@ -24,7 +24,7 @@ const BLUE = '#2f6bff'
 // A win holds longer by flashing — alternating white-bg/color-text ↔ color-bg/white-text.
 // Odd segments are inverted; an odd segment count ends on white so the wipe-out still
 // recedes from a white screen like the goal animation does.
-const WIN_FLASH_SEGMENTS = 5 // odd, so the hold starts/ends on white; +1 overlap flash each side → 4 inverted flashes total
+const WIN_FLASH_SEGMENTS = 7 // odd, so the hold starts/ends on white; +1 overlap flash each side → 4 inverted flashes total
 const WIN_FLASH_SEG_MS = 280 // ms per fill segment
 // Overlap into the wipe-in/out is measured in WHOLE flash segments so the window
 // edges land exactly on segment boundaries — that keeps the overlap flashes full,
