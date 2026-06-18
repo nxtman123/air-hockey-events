@@ -21,6 +21,40 @@ const HOLD_END = 0.62
 const RED = '#e23b3b'
 const BLUE = '#2f6bff'
 
+// A win holds longer by flashing — alternating white-bg/color-text ↔ color-bg/white-text.
+// Odd segments are inverted; an odd segment count ends on white so the wipe-out still
+// recedes from a white screen like the goal animation does.
+const WIN_FLASH_SEGMENTS = 5 // odd, so the hold starts/ends on white; +1 overlap flash each side → 4 inverted flashes total
+const WIN_FLASH_SEG_MS = 280 // ms per fill segment
+// Overlap into the wipe-in/out is measured in WHOLE flash segments so the window
+// edges land exactly on segment boundaries — that keeps the overlap flashes full,
+// never sliced off mid-flash.
+const WIN_FLASH_OVERLAP_SEGS = 1
+
+interface Timing {
+  duration: number
+  inEnd: number // fraction of duration
+  holdEnd: number // fraction of duration
+  flashes: number // 0 = no flashing (goal)
+}
+
+function timingFor(type: GameEvent['type']): Timing {
+  if (type !== 'win') {
+    return { duration: DURATION, inEnd: IN_END, holdEnd: HOLD_END, flashes: 0 }
+  }
+  // Keep the goal's in/out durations; replace the hold with the flash sequence.
+  const inMs = DURATION * IN_END // 720
+  const outMs = DURATION * (1 - HOLD_END) // 912
+  const holdMs = WIN_FLASH_SEGMENTS * WIN_FLASH_SEG_MS // 1400
+  const duration = inMs + holdMs + outMs
+  return {
+    duration,
+    inEnd: inMs / duration,
+    holdEnd: (inMs + holdMs) / duration,
+    flashes: WIN_FLASH_SEGMENTS,
+  }
+}
+
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v)
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const easeOutExpo = (t: number) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t))
@@ -53,9 +87,11 @@ export function createEventOverlay(canvas: HTMLCanvasElement): EventOverlay {
   let raf = 0
   let startMs = 0
   let active: GameEvent | null = null
+  let activeTiming: Timing = timingFor('goal')
 
   function play(e: GameEvent) {
     active = e
+    activeTiming = timingFor(e.type)
     startMs = performance.now()
     if (!raf) raf = requestAnimationFrame(frame)
   }
@@ -66,21 +102,21 @@ export function createEventOverlay(canvas: HTMLCanvasElement): EventOverlay {
       raf = 0
       return
     }
-    const t = (now - startMs) / DURATION
+    const t = (now - startMs) / activeTiming.duration
     if (t >= 1) {
       active = null // animation done → leave canvas cleared (transparent)
       raf = 0
       return
     }
-    drawFrame(active, t)
+    drawFrame(active, t, activeTiming)
     raf = requestAnimationFrame(frame)
   }
 
-  // ── white angled wipe (the "flash") ──────────────────────────────────────
-  function fillLeftOfEdge(edgeX: number, slant: number) {
+  // ── angled wipe panel (the "flash") ──────────────────────────────────────
+  function fillLeftOfEdge(edgeX: number, slant: number, fill: string) {
     const topX = edgeX + slant / 2
     const botX = edgeX - slant / 2
-    c.fillStyle = '#ffffff'
+    c.fillStyle = fill
     c.beginPath()
     c.moveTo(0, 0)
     c.lineTo(topX, 0)
@@ -90,10 +126,10 @@ export function createEventOverlay(canvas: HTMLCanvasElement): EventOverlay {
     c.fill()
   }
 
-  function fillRightOfEdge(edgeX: number, slant: number) {
+  function fillRightOfEdge(edgeX: number, slant: number, fill: string) {
     const topX = edgeX + slant / 2
     const botX = edgeX - slant / 2
-    c.fillStyle = '#ffffff'
+    c.fillStyle = fill
     c.beginPath()
     c.moveTo(topX, 0)
     c.lineTo(W, 0)
@@ -117,7 +153,7 @@ export function createEventOverlay(canvas: HTMLCanvasElement): EventOverlay {
   }
 
   // ── team-colored text sweeping across ────────────────────────────────────
-  function drawSweepText(label: string, color: string, t: number) {
+  function drawSweepText(label: string, fill: string, shadow: string, t: number) {
     // Wrap to one word per line on portrait (narrow) screens so the text stays
     // big without overflowing; single line on landscape.
     const lines = H > W ? label.split(' ') : [label]
@@ -157,7 +193,7 @@ export function createEventOverlay(canvas: HTMLCanvasElement): EventOverlay {
         c.globalAlpha = alpha * 0.12 * (1 - (g - 1) / 3)
         c.translate(slideX - speed * W * 0.06 * g, 0)
         c.scale(stretchX, 1)
-        c.fillStyle = color
+        c.fillStyle = fill
         drawBlock()
         c.restore()
       }
@@ -166,35 +202,51 @@ export function createEventOverlay(canvas: HTMLCanvasElement): EventOverlay {
     c.globalAlpha = alpha
     c.translate(slideX, 0)
     c.scale(stretchX, 1)
-    c.shadowColor = color
+    c.shadowColor = shadow
     c.shadowBlur = Math.min(W, H) * 0.02
-    c.fillStyle = color
+    c.fillStyle = fill
     drawBlock()
     c.restore()
     c.restore()
   }
 
-  function drawFrame(e: GameEvent, t: number) {
+  function drawFrame(e: GameEvent, t: number, timing: Timing) {
+    const { inEnd, holdEnd, flashes } = timing
     const color = e.team === 'red' ? RED : BLUE
     const label = `${e.team === 'red' ? 'RED' : 'BLUE'} ${e.type === 'win' ? 'WINS' : 'SCORES'}`
     const slant = H * 0.22
 
-    if (t < IN_END) {
-      const q = easeOutExpo(clamp(t / IN_END, 0, 1))
+    // Win flash state, anchored on a 280ms grid over the hold. The window extends a
+    // whole number of segments past the hold on each side so the leading edge of the
+    // wipe-in and the trailing edge of the wipe-out carry the flash color too —
+    // segment -1 (overlap into wipe-in) and segment `flashes` (overlap into wipe-out)
+    // both land on an odd index → inverted, bridging the slides and the flashing.
+    const ov = flashes > 0 ? (WIN_FLASH_OVERLAP_SEGS * WIN_FLASH_SEG_MS) / timing.duration : 0
+    const flashOn = flashes > 0 && t >= inEnd - ov && t < holdEnd + ov
+    const seg = flashOn ? Math.floor(((t - inEnd) / (holdEnd - inEnd)) * flashes) : 0
+    const inverted = flashOn && seg % 2 !== 0 // (-1 % 2 === -1, so overlap segments count too)
+
+    const fill = inverted ? color : '#ffffff'
+    // Text flips to white while the screen is the inverted team color.
+    const textFill = inverted ? '#ffffff' : color
+    const textShadow = color
+
+    if (t < inEnd) {
+      const q = easeOutExpo(clamp(t / inEnd, 0, 1))
       const edgeX = lerp(-slant, W + slant, q)
-      fillLeftOfEdge(edgeX, slant)
+      fillLeftOfEdge(edgeX, slant, fill)
       drawAccentEdge(edgeX, slant, color)
-    } else if (t < HOLD_END) {
-      c.fillStyle = '#ffffff'
+    } else if (t < holdEnd) {
+      c.fillStyle = fill
       c.fillRect(0, 0, W, H)
     } else {
-      const q = easeInExpo(clamp((t - HOLD_END) / (1 - HOLD_END), 0, 1))
+      const q = easeInExpo(clamp((t - holdEnd) / (1 - holdEnd), 0, 1))
       const edgeX = lerp(-slant, W + slant, q)
-      fillRightOfEdge(edgeX, slant)
+      fillRightOfEdge(edgeX, slant, fill)
       drawAccentEdge(edgeX, slant, color)
     }
 
-    drawSweepText(label, color, t)
+    drawSweepText(label, textFill, textShadow, t)
   }
 
   return {
